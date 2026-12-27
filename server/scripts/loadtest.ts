@@ -9,12 +9,14 @@ function parseArgs(argv: string[]) {
   let url = 'http://127.0.0.1:3001';
   let clients = 50;
   let seconds = 60;
+  let out = 'loadtest-p1.json';
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--url' && argv[i + 1]) url = argv[++i].replace(/\/+$/, '');
     else if (argv[i] === '--clients' && argv[i + 1]) clients = Number(argv[++i]);
     else if (argv[i] === '--seconds' && argv[i + 1]) seconds = Number(argv[++i]);
+    else if (argv[i] === '--out' && argv[i + 1]) out = argv[++i];
   }
-  return { url, clients, seconds };
+  return { url, clients, seconds, out };
 }
 
 function percentile(sorted: number[], p: number): number {
@@ -49,7 +51,7 @@ async function measureClockOffsetMs(baseUrl: string): Promise<number> {
 }
 
 async function main() {
-  const { url, clients: totalClients, seconds } = parseArgs(process.argv.slice(2));
+  const { url, clients: totalClients, seconds, out } = parseArgs(process.argv.slice(2));
   const wsBase = url.replace(/^http/, 'ws');
   const clockOffsetMs = await measureClockOffsetMs(url);
 
@@ -74,6 +76,7 @@ async function main() {
   // Track live arrival timestamps per seq ONLY for continuously connected clients
   const liveLatenciesMs: number[] = [];
   const arrivalBySeq = new Map<number, number[]>();
+  let snapshotLatestSeqs: number[] = [];
 
   const connectClient = (c: ClientState, since: number | null, onReplayDone?: () => void) => {
     const targetUrl =
@@ -84,7 +87,18 @@ async function main() {
 
     ws.on('message', (raw) => {
       const now = Date.now();
-      const msg = JSON.parse(raw.toString()) as { type: string; seq?: number; ts?: string };
+      const msg = JSON.parse(raw.toString()) as {
+        type: string;
+        seq?: number;
+        ts?: string;
+        latestSeq?: number;
+      };
+
+      if (msg.type === 'snapshot' && typeof msg.latestSeq === 'number') {
+        snapshotLatestSeqs.push(msg.latestSeq);
+        c.lastSeq = Math.max(c.lastSeq, msg.latestSeq);
+        return;
+      }
 
       if (msg.type === 'replay_done') {
         replaying = false;
@@ -131,9 +145,18 @@ async function main() {
   };
 
   const startedAt = Date.now();
-  for (const c of clientStates) {
-    connectClient(c, null);
-  }
+  // Connect all clients using since=startSeq so TLS handshake latency never misses the first ball
+  let initialReplayDoneCount = 0;
+  await new Promise<void>((resolve) => {
+    for (const c of clientStates) {
+      connectClient(c, startSeq, () => {
+        initialReplayDoneCount += 1;
+        if (initialReplayDoneCount === totalClients) {
+          resolve();
+        }
+      });
+    }
+  });
 
   // Wait 20s, then disconnect 10 clients for 8s, then reconnect with since
   const disconnectAtMs = Math.min(20000, Math.floor((seconds * 1000) / 3));
@@ -160,14 +183,17 @@ async function main() {
   await new Promise((r) => setTimeout(r, seconds * 1000));
   const durationMs = Date.now() - startedAt;
 
+  // Fetch authoritative endSeq BEFORE closing sockets so post-close balls are not counted as missing
+  const endRes = await fetch(`${url}/api/matches/demo/balls?since=${startSeq}`);
+  const endData = (await endRes.json()) as { balls: Array<{ seq: number }>; latestSeq: number };
+  // Give in-flight broadcasts 300ms to arrive before closing
+  await new Promise((r) => setTimeout(r, 300));
+
   for (const c of clientStates) {
     c.intentionalDisconnect = true;
     c.ws?.close();
   }
 
-  // Fetch authoritative server sequence range produced during run
-  const endRes = await fetch(`${url}/api/matches/demo/balls?since=${startSeq}`);
-  const endData = (await endRes.json()) as { balls: Array<{ seq: number }>; latestSeq: number };
   const expectedSeqs = endData.balls.map((b) => b.seq);
   const expectedCount = expectedSeqs.length;
 
@@ -238,7 +264,7 @@ async function main() {
 
   const evidenceDir = path.resolve(__dirname, '../../evidence');
   await fs.mkdir(evidenceDir, { recursive: true });
-  const outPath = path.join(evidenceDir, 'loadtest-p1.json');
+  const outPath = path.join(evidenceDir, out);
   await fs.writeFile(outPath, JSON.stringify(report, null, 2));
 
   console.log(JSON.stringify(report, null, 2));
