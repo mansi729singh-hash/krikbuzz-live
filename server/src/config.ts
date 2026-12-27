@@ -21,7 +21,21 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().email('ADMIN_EMAIL must be a valid email'),
   ADMIN_PASSWORD: z.string().min(8, 'ADMIN_PASSWORD must be at least 8 characters'),
   SIM_TICK_MS: z.coerce.number().int().min(50).max(60000).default(2500),
-  CLIENT_ORIGIN: z.string().optional()
+  CLIENT_ORIGIN: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_BASE_URL: z
+    .string()
+    .url()
+    .default('https://generativelanguage.googleapis.com/v1beta/openai/'),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_DAILY_LIMIT_COMMENTARY: z.coerce.number().int().min(0).default(150),
+  GEMINI_DAILY_LIMIT_ASK: z.coerce.number().int().min(0).default(150),
+  GEMINI_DAILY_LIMIT_MODERATION: z.coerce.number().int().min(0).default(150),
+  GEMINI_DAILY_LIMIT_SUMMARY: z.coerce.number().int().min(0).default(30),
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  GROQ_DAILY_LIMIT: z.coerce.number().int().min(0).default(100)
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

@@ -1,0 +1,49 @@
+:root {
+  /* Core palette from Roadmap Section 8 */
+  --color-board: #123B2D;
+  --color-board-deep: #0C291F;
+  --color-board-border: #1F5341;
+  --color-board-ink: #F5F8F4;
+  --color-board-muted: #B9CCC2;
+
+  --color-ground: #EDF1EC;
+  --color-surface: #FFFFFF;
+  --color-surface-alt: #F6F8F5;
+  --color-border: #CFD9CE;
+  --color-border-strong: #9FB09E;
+
+  --color-ink: #10201A;
+  --color-ink-muted: #465B52;
+
+  --color-ball: #B3122A;
+  --color-ball-soft: #FBE9EC;
+  --color-four: #F2A900;
+  --color-four-ink: #10201A;
+  --color-six: #2F4BB8;
+  --color-six-ink: #FFFFFF;
+
+  --color-ok: #146C43;
+  --color-ok-soft: #E7F4ED;
+  --color-warn: #8A5300;
+  --color-warn-soft: #FFF5E0;
+  --color-focus: #0B57D0;
+
+  /* Typography */
+  --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
+  --font-body: 'Hind', system-ui, -apple-system, sans-serif;
+
+  /* Spacing scale: 4 / 8 / 12 / 16 / 24 / 32 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Radius */
+  --radius-sm: 4px;
+
+  /* Layout */
+  --header-height: 52px;
+  --max-width: 1360px;
+}

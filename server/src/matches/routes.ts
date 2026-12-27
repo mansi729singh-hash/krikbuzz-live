@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
-import type { AppConfig } from '../config.js';
+import type { CommentaryService } from '../ai/commentary.js';
 import { createRequireAdmin, createRequireAuth } from '../auth/routes.js';
+import type { AppConfig } from '../config.js';
 import { AppError } from '../lib/errors.js';
 import type { MatchSimulator } from '../sim/runner.js';
 
@@ -16,7 +17,8 @@ const simulateBodySchema = z
 export function createMatchesRouter(
   pool: pg.Pool,
   config: AppConfig,
-  simulators: Map<string, MatchSimulator>
+  simulators: Map<string, MatchSimulator>,
+  commentary?: CommentaryService
 ): Router {
   const router = Router();
   const requireAuth = createRequireAuth(config);
@@ -150,6 +152,7 @@ export function createMatchesRouter(
         over: number;
         legal_ball: number;
         striker: string;
+        non_striker: string;
         bowler: string;
         runs_bat: number;
         extra_type: string | null;
@@ -160,7 +163,7 @@ export function createMatchesRouter(
         score_after: { runs: number; wickets: number; overs: string; runRate: number };
         created_at: Date;
       }>(
-        `SELECT seq, loop_no, innings, over, legal_ball, striker, bowler,
+        `SELECT seq, loop_no, innings, over, legal_ball, striker, non_striker, bowler,
                 runs_bat, extra_type, extra_runs, total_runs, wicket_type,
                 is_legal, score_after, created_at
          FROM krik.balls
@@ -170,25 +173,38 @@ export function createMatchesRouter(
         [matchId, since]
       );
 
-      const balls = ballsRes.rows.map((r) => ({
-        type: 'ball' as const,
-        matchId,
-        seq: r.seq,
-        innings: r.innings,
-        over: r.over,
-        legalBall: r.legal_ball,
-        overText: r.score_after.overs,
-        striker: r.striker,
-        bowler: r.bowler,
-        runsBat: r.runs_bat,
-        extraType: r.extra_type,
-        extraRuns: r.extra_runs,
-        totalRuns: r.total_runs,
-        wicket: r.wicket_type,
-        isLegal: r.is_legal,
-        score: r.score_after,
-        ts: r.created_at.toISOString()
-      }));
+      const balls = ballsRes.rows.map((r) => {
+        const comm = commentary?.getCachedOrTemplate({
+          striker: r.striker,
+          bowler: r.bowler,
+          runsBat: r.runs_bat,
+          extraType: r.extra_type,
+          extraRuns: r.extra_runs,
+          wicket: r.wicket_type
+        });
+        return {
+          type: 'ball' as const,
+          matchId,
+          loopNo: r.loop_no,
+          seq: r.seq,
+          innings: r.innings,
+          over: r.over,
+          legalBall: r.legal_ball,
+          overText: r.score_after.overs,
+          striker: r.striker,
+          nonStriker: r.non_striker,
+          bowler: r.bowler,
+          runsBat: r.runs_bat,
+          extraType: r.extra_type,
+          extraRuns: r.extra_runs,
+          totalRuns: r.total_runs,
+          wicket: r.wicket_type,
+          isLegal: r.is_legal,
+          score: r.score_after,
+          commentary: comm ? { text: comm.text, source: comm.source } : undefined,
+          ts: r.created_at.toISOString()
+        };
+      });
 
       res.status(200).json({ balls, oldestSeq, latestSeq });
     } catch (err) {

@@ -158,6 +158,9 @@ async function main() {
     }
   });
 
+  // Exact start of measurement window after all 50 clients completed pre-measurement replay
+  const windowStartSeq = Math.max(startSeq, ...clientStates.map((c) => c.lastSeq));
+
   // Wait 20s, then disconnect 10 clients for 8s, then reconnect with since
   const disconnectAtMs = Math.min(20000, Math.floor((seconds * 1000) / 3));
   const reconnectAfterMs = 8000;
@@ -183,40 +186,55 @@ async function main() {
   await new Promise((r) => setTimeout(r, seconds * 1000));
   const durationMs = Date.now() - startedAt;
 
-  // Fetch authoritative endSeq BEFORE closing sockets so post-close balls are not counted as missing
-  const endRes = await fetch(`${url}/api/matches/demo/balls?since=${startSeq}`);
-  const endData = (await endRes.json()) as { balls: Array<{ seq: number }>; latestSeq: number };
-  // Give in-flight broadcasts 300ms to arrive before closing
-  await new Promise((r) => setTimeout(r, 300));
-
+  // Close all sockets first, then define exact windowEndSeq from continuous clients
   for (const c of clientStates) {
     c.intentionalDisconnect = true;
     c.ws?.close();
   }
+  await new Promise((r) => setTimeout(r, 150));
 
-  const expectedSeqs = endData.balls.map((b) => b.seq);
+  const windowEndSeq = Math.max(
+    windowStartSeq,
+    ...clientStates.filter((c) => !c.isReconnector).map((c) => c.lastSeq)
+  );
+
+  // Fetch authoritative server sequence range produced in (windowStartSeq, windowEndSeq]
+  const endRes = await fetch(`${url}/api/matches/demo/balls?since=${windowStartSeq}`);
+  const endData = (await endRes.json()) as { balls: Array<{ seq: number }>; latestSeq: number };
+  const expectedSeqs = endData.balls
+    .map((b) => b.seq)
+    .filter((s) => s > windowStartSeq && s <= windowEndSeq);
   const expectedCount = expectedSeqs.length;
 
   let totalMissing = 0;
   let totalDuplicates = 0;
   let totalOutOfOrder = 0;
-  let totalReceived = 0;
+  let totalInWindowReceived = 0;
+  let preWindowReplayCount = 0;
+  let postWindowDeliveries = 0;
   let unexpectedDisconnects = 0;
 
   for (const c of clientStates) {
-    const receivedSet = new Set(c.receivedSeqs);
-    const missingForClient = expectedSeqs.filter((s) => !receivedSet.has(s)).length;
+    const pre = c.receivedSeqs.filter((s) => s <= windowStartSeq);
+    const inWin = c.receivedSeqs.filter((s) => s > windowStartSeq && s <= windowEndSeq);
+    const post = c.receivedSeqs.filter((s) => s > windowEndSeq);
+
+    preWindowReplayCount += pre.length;
+    postWindowDeliveries += post.length;
+
+    const inWinUnique = new Set(inWin);
+    const missingForClient = expectedSeqs.filter((s) => !inWinUnique.has(s)).length;
     totalMissing += missingForClient;
-    totalDuplicates += c.duplicates;
+    totalDuplicates += c.duplicates + (inWin.length - inWinUnique.size);
     totalOutOfOrder += c.outOfOrder;
-    totalReceived += c.receivedSeqs.length;
+    totalInWindowReceived += inWinUnique.size;
     unexpectedDisconnects += c.unexpectedDisconnects;
   }
 
   const sortedLat = [...liveLatenciesMs].sort((a, b) => a - b);
   let maxSpreadMs = 0;
-  for (const times of arrivalBySeq.values()) {
-    if (times.length > 1) {
+  for (const [seq, times] of arrivalBySeq.entries()) {
+    if (seq > windowStartSeq && seq <= windowEndSeq && times.length > 1) {
       const spread = Math.max(...times) - Math.min(...times);
       if (spread > maxSpreadMs) maxSpreadMs = spread;
     }
@@ -235,9 +253,13 @@ async function main() {
     connectedClients: totalClients,
     continuousClients: clientStates.filter((c) => !c.isReconnector).length,
     reconnectorClients: reconnectors.length,
+    windowStartSeq,
+    windowEndSeq,
     expectedDeliveryCountPerClient: expectedCount,
     totalExpectedDeliveries: expectedCount * totalClients,
-    totalReceivedDeliveries: totalReceived,
+    totalReceivedDeliveries: totalInWindowReceived,
+    preWindowReplayCount,
+    postWindowDeliveries,
     missingDeliveries: totalMissing,
     duplicateDeliveries: totalDuplicates,
     outOfOrderDeliveries: totalOutOfOrder,
@@ -255,6 +277,7 @@ async function main() {
     durationMs,
     pass:
       expectedCount > 0 &&
+      totalInWindowReceived === expectedCount * totalClients &&
       totalMissing === 0 &&
       totalDuplicates === 0 &&
       totalOutOfOrder === 0 &&

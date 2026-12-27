@@ -7,9 +7,17 @@ import helmet from 'helmet';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import type { AppConfig } from './config.js';
+import type { AskService } from './ai/ask.js';
+import type { CommentaryService } from './ai/commentary.js';
+import type { ModerationService } from './ai/moderation.js';
+import { createAskRouter } from './ask/routes.js';
 import { createAuthRouter } from './auth/routes.js';
+import { createChatRouter } from './chat/routes.js';
+import { createLeaderboardRouter } from './leaderboard/routes.js';
 import { AppError } from './lib/errors.js';
 import { createMatchesRouter } from './matches/routes.js';
+import { createPredictionsRouter } from './predictions/routes.js';
+import type { WsHub } from './realtime/hub.js';
 import type { MatchSimulator } from './sim/runner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -19,8 +27,12 @@ export function createApp(opts: {
   config: AppConfig;
   logger: Logger;
   simulators: Map<string, MatchSimulator>;
+  hub: WsHub;
+  moderation: ModerationService;
+  commentary: CommentaryService;
+  askService: AskService;
 }): express.Express {
-  const { pool, config, logger, simulators } = opts;
+  const { pool, config, logger, simulators, hub, moderation, commentary, askService } = opts;
   const app = express();
 
   app.set('trust proxy', 1);
@@ -60,7 +72,11 @@ export function createApp(opts: {
   });
 
   app.use('/api/auth', createAuthRouter(pool, config));
-  app.use('/api/matches', createMatchesRouter(pool, config, simulators));
+  app.use('/api/matches', createMatchesRouter(pool, config, simulators, commentary));
+  app.use('/api/matches', createPredictionsRouter(pool, config));
+  app.use('/api/matches', createLeaderboardRouter(pool, config));
+  app.use('/api/matches', createChatRouter({ pool, config, hub, moderation, logger }));
+  app.use('/api/matches', createAskRouter({ config, simulators, askService }));
 
   // JSON 404 for unknown /api/* routes
   app.use('/api/*', (_req, res) => {

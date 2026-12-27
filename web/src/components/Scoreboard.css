@@ -1,0 +1,281 @@
+.scoreboard {
+  background-color: var(--color-board);
+  color: var(--color-board-ink);
+  border-bottom: 2px solid var(--color-board-deep);
+}
+
+.scoreboard--sticky {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 30;
+}
+
+@media (max-width: 767px) {
+  .scoreboard--sticky {
+    position: static;
+  }
+}
+
+.scoreboard__inner {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.scoreboard__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.scoreboard__teams {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.scoreboard__vs {
+  color: var(--color-board-muted);
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.scoreboard__innings-tag {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-board-deep);
+  border: 1px solid var(--color-board-border);
+  color: var(--color-board-muted);
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background-color: var(--color-board-deep);
+  border: 1px solid var(--color-board-border);
+}
+
+.conn-pill__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-board-muted);
+}
+
+.conn-pill--live .conn-pill__dot {
+  background-color: var(--color-ball);
+  box-shadow: 0 0 0 2px rgba(179, 18, 42, 0.35);
+}
+
+.conn-pill--connecting .conn-pill__dot,
+.conn-pill--catching-up .conn-pill__dot,
+.conn-pill--reconnecting .conn-pill__dot {
+  background-color: var(--color-four);
+}
+
+.conn-pill--offline .conn-pill__dot {
+  background-color: #9FB09E;
+}
+
+.scoreboard__main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.scoreboard__score-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.scoreboard__batting-code {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--color-board-muted);
+}
+
+.scoreboard__digits {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.digit-tile {
+  display: inline-block;
+  min-width: 0.45ch;
+  text-align: center;
+}
+
+.digit-tile--flip {
+  animation: digit-flip-in 220ms ease-out;
+}
+
+@keyframes digit-flip-in {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.scoreboard__meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--color-board-muted);
+}
+
+.scoreboard__target {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-four);
+}
+
+.scoreboard__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-board-border);
+}
+
+.over-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.over-strip__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-board-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+}
+
+.ball-chip {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-board-border);
+  background-color: var(--color-board-deep);
+  color: var(--color-board-ink);
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ball-chip--empty {
+  border-style: dashed;
+  color: transparent;
+}
+
+.ball-chip--extra {
+  min-width: 24px;
+  height: 24px;
+  font-size: 12px;
+  background-color: #174636;
+}
+
+.ball-chip--wicket {
+  background-color: var(--color-ball);
+  border-color: #D93048;
+  color: #FFFFFF;
+}
+
+.ball-chip--four {
+  background-color: var(--color-four);
+  border-color: #D19100;
+  color: var(--color-four-ink);
+}
+
+.ball-chip--six {
+  background-color: var(--color-six);
+  border-color: #4A66D4;
+  color: var(--color-six-ink);
+}
+
+.scoreboard__players {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: 13px;
+  color: var(--color-board-muted);
+  flex-wrap: wrap;
+}
+
+.scoreboard__player strong {
+  color: var(--color-board-ink);
+  font-weight: 600;
+}
+
+.scoreboard__result {
+  background-color: var(--color-board-deep);
+  border: 1px solid var(--color-board-border);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-four);
+}
+
+@media (max-width: 640px) {
+  .scoreboard__digits {
+    font-size: 34px;
+  }
+  .scoreboard__batting-code {
+    font-size: 22px;
+  }
+  .scoreboard__meta {
+    font-size: 16px;
+  }
+}

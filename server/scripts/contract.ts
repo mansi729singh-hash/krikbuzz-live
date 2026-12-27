@@ -147,16 +147,68 @@ async function main() {
     return 'connected + replay_done/ball';
   });
 
-  // Deferred P3 routes
-  for (const deferred of [
-    'POST /api/matches/:id/predictions (P3)',
-    'GET /api/matches/:id/predictions/me (P3)',
-    'GET /api/matches/:id/leaderboard (P3)',
-    'GET/POST /api/matches/:id/chat (P3)',
-    'POST /api/matches/:id/ask (P3)'
-  ]) {
-    results.push({ name: deferred, status: 'DEFERRED', detail: 'Scheduled for Phase P3' });
-  }
+  await check('POST /api/matches/demo/predictions', async () => {
+    const mRes = await fetch(`${url}/api/matches/demo`);
+    const mBody = (await mRes.json()) as { nextPrediction?: { innings: number; over: number } | null };
+    const target = mBody.nextPrediction ?? { innings: 2, over: 10 };
+    const res = await fetch(`${url}/api/matches/demo/predictions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${fanToken}`
+      },
+      body: JSON.stringify({ innings: target.innings, over: target.over, bucket: '6-10' })
+    });
+    if (res.status !== 201 && res.status !== 409) {
+      throw new Error(`Expected 201 or 409, got ${res.status}`);
+    }
+    return `${res.status}`;
+  });
+
+  await check('GET /api/matches/demo/predictions/me', async () => {
+    const res = await fetch(`${url}/api/matches/demo/predictions/me`, {
+      headers: { authorization: `Bearer ${fanToken}` }
+    });
+    if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+    return '200';
+  });
+
+  await check('GET /api/matches/demo/leaderboard', async () => {
+    const res = await fetch(`${url}/api/matches/demo/leaderboard`);
+    const body = (await res.json()) as { leaderboard?: unknown[] };
+    if (res.status !== 200 || !Array.isArray(body.leaderboard)) {
+      throw new Error(`Expected 200 leaderboard array, got ${res.status}`);
+    }
+    return `200 (${body.leaderboard.length} entries)`;
+  });
+
+  await check('GET/POST /api/matches/demo/chat', async () => {
+    const postRes = await fetch(`${url}/api/matches/demo/chat`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${fanToken}`
+      },
+      body: JSON.stringify({ text: 'Great match!' })
+    });
+    if (postRes.status !== 201) throw new Error(`Expected 201, got ${postRes.status}`);
+    const getRes = await fetch(`${url}/api/matches/demo/chat`);
+    if (getRes.status !== 200) throw new Error(`Expected 200 on GET, got ${getRes.status}`);
+    return '201 post + 200 get';
+  });
+
+  await check('POST /api/matches/demo/ask', async () => {
+    const res = await fetch(`${url}/api/matches/demo/ask`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'What is the current score?' })
+    });
+    const body = (await res.json()) as { answerable?: boolean; answer?: string };
+    if (res.status !== 200 || body.answerable !== true || !body.answer) {
+      throw new Error(`Expected 200 answerable=true, got ${res.status}`);
+    }
+    return '200 answerable=true';
+  });
 
   let failed = 0;
   for (const r of results) {

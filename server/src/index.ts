@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AskService } from './ai/ask.js';
+import { AiClient, type AiTransportFn } from './ai/client.js';
+import { CommentaryService } from './ai/commentary.js';
+import { ModerationService } from './ai/moderation.js';
 import { createApp } from './app.js';
 import { seedAdminUser } from './auth/service.js';
 import { loadConfig, type AppConfig } from './config.js';
@@ -22,7 +26,7 @@ export interface RunningServer {
 
 export async function startServer(
   overrideConfig?: Partial<AppConfig>,
-  opts?: { autoStartDemo?: boolean }
+  opts?: { autoStartDemo?: boolean; aiTransport?: AiTransportFn }
 ): Promise<RunningServer> {
   const baseConfig = loadConfig();
   const config: AppConfig = { ...baseConfig, ...overrideConfig };
@@ -117,6 +121,12 @@ export async function startServer(
   };
 
   const hub = new WsHub(hubDataSource, logger);
+  const aiClient = new AiClient({ pool, config, logger, transport: opts?.aiTransport });
+  const moderation = new ModerationService(aiClient);
+  const commentary = new CommentaryService({ pool, aiClient, hub, logger });
+  const askService = new AskService(aiClient);
+  await commentary.warmFromDb();
+
   const instanceId = `inst-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 
   const demoSim = new MatchSimulator({
@@ -128,7 +138,8 @@ export async function startServer(
     hub,
     logger,
     instanceId,
-    tickMs: config.SIM_TICK_MS
+    tickMs: config.SIM_TICK_MS,
+    commentary
   });
 
   const practiceSim = new MatchSimulator({
@@ -140,7 +151,8 @@ export async function startServer(
     hub,
     logger,
     instanceId,
-    tickMs: config.SIM_TICK_MS
+    tickMs: config.SIM_TICK_MS,
+    commentary
   });
 
   simulators.set('demo', demoSim);
@@ -153,7 +165,16 @@ export async function startServer(
     demoSim.start();
   }
 
-  const app = createApp({ pool, config, logger, simulators });
+  const app = createApp({
+    pool,
+    config,
+    logger,
+    simulators,
+    hub,
+    moderation,
+    commentary,
+    askService
+  });
   const httpServer = http.createServer(app);
 
   httpServer.on('upgrade', (req, socket, head) => {

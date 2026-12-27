@@ -1,8 +1,16 @@
 import crypto from 'node:crypto';
 import type pg from 'pg';
 import type { Logger } from 'pino';
+import type { CommentaryService } from '../ai/commentary.js';
+import { getLeaderboard, settlePredictionsInTx, type SettlementEvent } from '../predictions/service.js';
 import type { WsHub } from '../realtime/hub.js';
-import { applyDelivery, createInitialMatchState, type AppliedBall, type MatchState } from './engine.js';
+import {
+  applyDelivery,
+  createInitialMatchState,
+  getNextPrediction,
+  type AppliedBall,
+  type MatchState
+} from './engine.js';
 import { generateOutcome } from './outcome.js';
 import {
   DEMO_TEAM_A,
@@ -12,15 +20,26 @@ import {
   type TeamDefinition
 } from './teams.js';
 
+export interface BallAfterState {
+  striker: string;
+  nonStriker: string;
+  bowler: string;
+  strikerStats: { runs: number; balls: number };
+  nonStrikerStats: { runs: number; balls: number };
+  bowlerStats: { overs: string; runs: number; wickets: number };
+}
+
 export interface BallWireMessage {
   type: 'ball';
   matchId: string;
+  loopNo: number;
   seq: number;
   innings: 1 | 2;
   over: number;
   legalBall: number;
   overText: string;
   striker: string;
+  nonStriker: string;
   bowler: string;
   runsBat: number;
   extraType: string | null;
@@ -34,23 +53,46 @@ export interface BallWireMessage {
     overs: string;
     runRate: number;
   };
+  after?: BallAfterState;
   ts: string;
 }
 
 export function formatBallWire(
   matchId: string,
   ball: AppliedBall,
-  ts: string
+  ts: string,
+  afterState?: MatchState
 ): BallWireMessage {
+  let after: BallAfterState | undefined;
+  if (afterState) {
+    const inn = afterState.currentInnings === 1 ? afterState.innings1 : afterState.innings2!;
+    const sStat = inn.batters[inn.striker];
+    const nsStat = inn.batters[inn.nonStriker];
+    const bStat = inn.bowlers[inn.currentBowler];
+    after = {
+      striker: inn.striker,
+      nonStriker: inn.nonStriker,
+      bowler: inn.currentBowler,
+      strikerStats: { runs: sStat?.runs ?? 0, balls: sStat?.balls ?? 0 },
+      nonStrikerStats: { runs: nsStat?.runs ?? 0, balls: nsStat?.balls ?? 0 },
+      bowlerStats: {
+        overs: bStat?.overs ?? '0.0',
+        runs: bStat?.runs ?? 0,
+        wickets: bStat?.wickets ?? 0
+      }
+    };
+  }
   return {
     type: 'ball',
     matchId,
+    loopNo: ball.loopNo,
     seq: ball.seq,
     innings: ball.innings,
     over: ball.over,
     legalBall: ball.legalBall,
     overText: ball.overText,
     striker: ball.striker,
+    nonStriker: ball.nonStriker,
     bowler: ball.bowler,
     runsBat: ball.runsBat,
     extraType: ball.extraType,
@@ -59,6 +101,7 @@ export function formatBallWire(
     wicket: ball.wicket,
     isLegal: ball.isLegal,
     score: ball.scoreAfter,
+    after,
     ts
   };
 }
@@ -89,6 +132,7 @@ export class MatchSimulator {
   private readonly logger: Logger;
   private readonly instanceId: string;
   private readonly tickMs: number;
+  private readonly commentary?: CommentaryService;
 
   private running = false;
   private timer: NodeJS.Timeout | null = null;
@@ -99,6 +143,7 @@ export class MatchSimulator {
   private seed = '';
   private ballIndex = 0;
   private nextSeq = 1;
+  private lastStartedGlobalOver = 0;
   private state: MatchState;
 
   constructor(opts: {
@@ -111,6 +156,7 @@ export class MatchSimulator {
     logger: Logger;
     instanceId: string;
     tickMs: number;
+    commentary?: CommentaryService;
   }) {
     this.matchId = opts.matchId;
     this.alwaysLive = opts.alwaysLive;
@@ -121,6 +167,7 @@ export class MatchSimulator {
     this.logger = opts.logger;
     this.instanceId = opts.instanceId;
     this.tickMs = opts.tickMs;
+    this.commentary = opts.commentary;
     this.state = createInitialMatchState(this.matchId, 1, this.teamA, this.teamB, 10);
   }
 
@@ -139,10 +186,12 @@ export class MatchSimulator {
     // Warm ring buffer with newest 1000 balls from DB
     const { rows } = await this.pool.query<{
       seq: number;
+      loop_no: number;
       innings: 1 | 2;
       over: number;
       legal_ball: number;
       striker: string;
+      non_striker: string;
       bowler: string;
       runs_bat: number;
       extra_type: string | null;
@@ -153,7 +202,7 @@ export class MatchSimulator {
       score_after: { runs: number; wickets: number; overs: string; runRate: number };
       created_at: Date;
     }>(
-      `SELECT seq, innings, over, legal_ball, striker, bowler, runs_bat,
+      `SELECT seq, loop_no, innings, over, legal_ball, striker, non_striker, bowler, runs_bat,
               extra_type, extra_runs, total_runs, wicket_type, is_legal,
               score_after, created_at
        FROM (
@@ -172,12 +221,14 @@ export class MatchSimulator {
       const wire: BallWireMessage = {
         type: 'ball',
         matchId: this.matchId,
+        loopNo: r.loop_no,
         seq: r.seq,
         innings: r.innings,
         over: r.over,
         legalBall: r.legal_ball,
         overText,
         striker: r.striker,
+        nonStriker: r.non_striker,
         bowler: r.bowler,
         runsBat: r.runs_bat,
         extraType: r.extra_type,
@@ -205,8 +256,9 @@ export class MatchSimulator {
       loop_no: number;
       seed: string;
       status: string;
+      last_started_over: number;
     }>(
-      `SELECT loop_no, seed, status
+      `SELECT loop_no, seed, status, last_started_over
        FROM krik.match_loops
        WHERE match_id = $1
        ORDER BY loop_no DESC
@@ -217,6 +269,7 @@ export class MatchSimulator {
     if (loopRes.rowCount === 0) {
       this.loopNo = 1;
       this.seed = crypto.randomUUID();
+      this.lastStartedGlobalOver = 0;
       await this.pool.query(
         `INSERT INTO krik.match_loops (match_id, loop_no, seed, status, innings, last_started_over)
          VALUES ($1, $2, $3, 'live', 1, 0)
@@ -231,6 +284,7 @@ export class MatchSimulator {
     const latestLoop = loopRes.rows[0];
     this.loopNo = latestLoop.loop_no;
     this.seed = latestLoop.seed;
+    this.lastStartedGlobalOver = latestLoop.last_started_over;
 
     const ballsRes = await this.pool.query<{ seq: number }>(
       `SELECT seq FROM krik.balls
@@ -321,6 +375,7 @@ export class MatchSimulator {
       const client = await this.pool.connect();
       let committedBall: AppliedBall | null = null;
       let committedTs = '';
+      let settlement: SettlementEvent | null = null;
 
       try {
         const hasLease = await this.tryAcquireLease(client);
@@ -352,6 +407,7 @@ export class MatchSimulator {
           this.loopNo = nextLoopNo;
           this.seed = nextSeed;
           this.ballIndex = 0;
+          this.lastStartedGlobalOver = 0;
           this.state = createInitialMatchState(this.matchId, this.loopNo, this.teamA, this.teamB, 10);
         }
 
@@ -407,7 +463,10 @@ export class MatchSimulator {
                WHERE id = $3`,
               [currentOverGlobal, ball.innings, loopId]
             );
+            this.lastStartedGlobalOver = currentOverGlobal;
           }
+
+          settlement = await settlePredictionsInTx(client, this.matchId, this.loopNo, ball, nextState);
 
           if (ball.matchCompleted) {
             await client.query(
@@ -450,8 +509,49 @@ export class MatchSimulator {
       }
 
       if (committedBall) {
-        const wire = formatBallWire(this.matchId, committedBall, committedTs);
+        const wire = formatBallWire(this.matchId, committedBall, committedTs, this.state);
         this.hub.publishBall(this.matchId, committedBall.seq, JSON.stringify(wire));
+
+        if (settlement) {
+          this.hub.broadcastJson(
+            this.matchId,
+            JSON.stringify({
+              type: 'over_result',
+              matchId: this.matchId,
+              loopNo: settlement.loopNo,
+              innings: settlement.innings,
+              over: settlement.over,
+              runs: settlement.runs,
+              bucket: settlement.bucket
+            })
+          );
+          if (settlement.settledCount > 0) {
+            void getLeaderboard(this.pool, this.matchId, 50)
+              .then((leaderboard) => {
+                this.hub.broadcastJson(
+                  this.matchId,
+                  JSON.stringify({
+                    type: 'leaderboard',
+                    matchId: this.matchId,
+                    leaderboard: leaderboard.map(({ rank, userId, name, points, predictions }) => ({
+                      rank,
+                      userId,
+                      name,
+                      points,
+                      predictions
+                    }))
+                  })
+                );
+              })
+              .catch((err) => this.logger.warn({ err }, 'Failed to broadcast leaderboard update'));
+          }
+        }
+
+        if (this.commentary) {
+          void this.commentary
+            .handleCommittedBall(this.matchId, committedBall)
+            .catch((err) => this.logger.warn({ err }, 'Commentary dispatch error'));
+        }
         return wire;
       }
       return null;
@@ -465,7 +565,6 @@ export class MatchSimulator {
   getSnapshotPayload(): Record<string, unknown> {
     const inn = this.state.currentInnings === 1 ? this.state.innings1 : this.state.innings2!;
     const completedOvers = Math.floor(inn.legalBalls / 6);
-    const nextOver = completedOvers < this.state.oversPerInnings ? completedOvers + 1 : null;
     return {
       loopNo: this.loopNo,
       innings: this.state.currentInnings,
@@ -479,7 +578,7 @@ export class MatchSimulator {
       nonStriker: inn.nonStriker,
       bowler: inn.currentBowler,
       target: this.state.target,
-      nextPrediction: nextOver ? { innings: this.state.currentInnings, over: nextOver } : null
+      nextPrediction: getNextPrediction(this.state, this.lastStartedGlobalOver)
     };
   }
 }

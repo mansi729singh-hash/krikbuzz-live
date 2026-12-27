@@ -441,3 +441,49 @@ export function applyDelivery(
 
   return { state, ball };
 }
+
+/**
+ * Computes the next unstarted over eligible for prediction.
+ * Uses actual committed delivery state (overRuns.length / lastStartedOver),
+ * NOT legalBalls alone, so a wide/no-ball on ball 1 immediately locks that over.
+ */
+export function getNextPrediction(
+  state: MatchState,
+  lastStartedGlobalOver?: number
+): { innings: 1 | 2; over: number } | null {
+  if (state.matchCompleted) {
+    return null;
+  }
+
+  const oversPerInnings = state.oversPerInnings;
+  if (state.currentInnings === 1) {
+    if (state.innings1.completed) {
+      return { innings: 2, over: 1 };
+    }
+    const startedInInn1 = Math.max(
+      state.innings1.overRuns.length,
+      Math.min(oversPerInnings, lastStartedGlobalOver ?? 0)
+    );
+    const nextOver = startedInInn1 + 1;
+    if (nextOver <= oversPerInnings) {
+      return { innings: 1, over: nextOver };
+    }
+    return { innings: 2, over: 1 };
+  }
+
+  // currentInnings === 2
+  const inn2 = state.innings2;
+  if (!inn2 || inn2.completed) {
+    return null;
+  }
+  const inn2GlobalStart =
+    lastStartedGlobalOver !== undefined && lastStartedGlobalOver > oversPerInnings
+      ? lastStartedGlobalOver - oversPerInnings
+      : 0;
+  const startedInInn2 = Math.max(inn2.overRuns.length, inn2GlobalStart);
+  const nextOver = startedInInn2 + 1;
+  if (nextOver <= oversPerInnings) {
+    return { innings: 2, over: nextOver };
+  }
+  return null;
+}

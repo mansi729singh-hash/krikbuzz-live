@@ -104,6 +104,25 @@ export class WsHub {
     }
   }
 
+  broadcastJson(matchId: string, jsonString: string): void {
+    const matchClients = this.clients.get(matchId);
+    if (!matchClients || matchClients.size === 0) return;
+
+    for (const client of matchClients) {
+      if (client.ws.readyState !== WebSocket.OPEN) {
+        matchClients.delete(client);
+        continue;
+      }
+      if (client.ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+        this.logger.warn({ matchId }, 'Dropping slow WebSocket client (>1MB buffered)');
+        client.ws.terminate();
+        matchClients.delete(client);
+        continue;
+      }
+      client.ws.send(jsonString);
+    }
+  }
+
   async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
