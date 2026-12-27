@@ -1,0 +1,16 @@
+_plan/
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+evidence/
+*.log
+npm-debug.log*
+.DS_Store
+.vscode/
+.idea/
+playwright-report/
+test-results/
