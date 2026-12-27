@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import { useVoiceAsk } from '../hooks/useVoiceAsk';
 import { apiClient, ApiClientError } from '../lib/api';
 import type { AskFact, AskResponse } from '../types/api';
-import { RefreshIcon, SendIcon } from './Icons';
+import { MicIcon, RefreshIcon, SendIcon, StopSquareIcon, VolumeIcon } from './Icons';
 import './Panels.css';
 
 interface AskMatchProps {
@@ -29,15 +30,30 @@ export function AskMatch({ matchId }: AskMatchProps) {
   const [result, setResult] = useState<AskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const voice = useVoiceAsk({
+    onTranscript: (text) => {
+      setQuestion(text);
+    }
+  });
+
   const submitQuestion = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed || loading) return;
+
+    if (voice.listening) {
+      voice.stopListening();
+    }
+    voice.stopSpeaking();
+    voice.clearVoiceError();
 
     setLoading(true);
     setError(null);
     try {
       const res = await apiClient.askMatch(matchId, trimmed);
       setResult(res);
+      if (voice.synthesisSupported && voice.autoSpeak && res.answer) {
+        voice.speak(res.answer);
+      }
     } catch (err) {
       if (err instanceof ApiClientError) {
         setError(err.message);
@@ -60,6 +76,18 @@ export function AskMatch({ matchId }: AskMatchProps) {
     <section className="panel" aria-label="Ask the Match">
       <div className="panel__header">
         <h2 className="panel__title">Ask the Match</h2>
+        {voice.synthesisSupported && (
+          <button
+            type="button"
+            className="btn btn--sm"
+            aria-pressed={voice.autoSpeak}
+            onClick={voice.toggleAutoSpeak}
+            aria-label={voice.autoSpeak ? 'Mute spoken answers' : 'Enable spoken answers'}
+          >
+            <VolumeIcon />
+            <span>{voice.autoSpeak ? 'Voice On' : 'Muted'}</span>
+          </button>
+        )}
       </div>
 
       <div className="panel__body">
@@ -84,7 +112,7 @@ export function AskMatch({ matchId }: AskMatchProps) {
           <label htmlFor="ask-input" className="sr-only">
             Ask a question about this match
           </label>
-          <div className="chat-input-row">
+          <div className="ask-input-group">
             <input
               id="ask-input"
               type="text"
@@ -95,6 +123,19 @@ export function AskMatch({ matchId }: AskMatchProps) {
               onChange={(e) => setQuestion(e.target.value)}
               disabled={loading}
             />
+            {voice.recognitionSupported && (
+              <button
+                type="button"
+                className={`btn ask-mic-btn${voice.listening ? ' btn--danger' : ''}`}
+                onClick={voice.toggleListening}
+                disabled={loading}
+                aria-pressed={voice.listening}
+                aria-label={voice.listening ? 'Stop voice input' : 'Start voice input'}
+                title={voice.listening ? 'Stop listening' : 'Speak your question (en-IN)'}
+              >
+                {voice.listening ? <StopSquareIcon /> : <MicIcon />}
+              </button>
+            )}
             <button
               type="submit"
               className="btn btn--primary"
@@ -105,6 +146,24 @@ export function AskMatch({ matchId }: AskMatchProps) {
             </button>
           </div>
         </form>
+
+        {voice.listening && (
+          <div className="ask-listening-bar" role="status" aria-live="polite">
+            <span>
+              <span className="ask-listening-dot" aria-hidden="true" />
+              Listening (en-IN)... Speak, then review and press Ask.
+            </span>
+            <button type="button" className="btn btn--sm" onClick={voice.stopListening}>
+              Stop
+            </button>
+          </div>
+        )}
+
+        {voice.voiceError && (
+          <div className="notice notice--warn" role="status" style={{ marginTop: 10 }}>
+            <span>{voice.voiceError}</span>
+          </div>
+        )}
 
         {loading && (
           <div aria-busy="true" aria-label="Fetching grounded answer" style={{ marginTop: 12 }}>
@@ -133,6 +192,31 @@ export function AskMatch({ matchId }: AskMatchProps) {
             aria-label={result.answerable ? 'Grounded answer' : 'Question not answerable'}
           >
             <p className="ask-answer__text">{result.answer}</p>
+
+            {voice.synthesisSupported && result.answer && (
+              <div className="ask-answer__actions">
+                {voice.speaking ? (
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--danger"
+                    onClick={voice.stopSpeaking}
+                  >
+                    <StopSquareIcon />
+                    <span>Stop speaking</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => voice.speak(result.answer)}
+                  >
+                    <VolumeIcon />
+                    <span>Read aloud</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             {facts.length > 0 && (
               <div className="ask-facts" aria-label="Supporting match facts">
                 {facts.map((f) => (

@@ -287,3 +287,52 @@
   border: 1px solid var(--color-border);
   color: var(--color-ink-muted);
 }
+
+.ask-input-group {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ask-input-group .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ask-mic-btn {
+  flex-shrink: 0;
+  min-width: 40px;
+  padding: 0 10px;
+}
+
+.ask-listening-bar {
+  margin-top: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-ball-soft);
+  border: 1px solid #E3A7B0;
+  color: #7D0A1B;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ask-listening-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-ball);
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.ask-answer__actions {
+  margin-top: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
