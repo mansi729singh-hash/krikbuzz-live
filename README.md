@@ -57,8 +57,9 @@ Krikbuzz Live solves these by:
 | Live Chat with 5/10s rate limit & English/Hindi/Hinglish moderation | **Implemented & Verified Live** | `422` + `429 Retry-After`, text preserved in UI |
 | Grounded Ask the Match + 20-question eval | **Implemented & Verified Live** | Refuses unanswerable/injection prompts; template fallback |
 | Non-blocking AI commentary cache + template fallback | **Implemented & Verified Live** | `source: "ai" \| "template"` |
-| Responsive UI (320px–1440px) & `axe-core` accessibility | **Implemented & Verified** | 0 overflow & 0 axe violations in `evidence/browser-verify-p4.5.json` |
-| Voice Ask / Offline PWA / Web Push | **Not Implemented (Deferred)** | Post-MVP bonus items; not claimed as shipped |
+| Responsive UI (320px–1440px) & `axe-core` accessibility | **Implemented & Verified Live** | 0 overflow & 0 axe violations in `evidence/browser-verify-p4.7-prod.json` |
+| Voice Ask (Web Speech API, `en-IN`) | **Implemented & Tested (Mocked)** | Browser-native `SpeechRecognition` (`en-IN`), editable transcript, `speechSynthesis` spoken answers, Stop speaking & Mute controls, permission-denial handling, typed fallback, hidden when unsupported; real microphone verification pending manual check |
+| Offline PWA / Web Push | **Not Implemented (Deferred)** | Post-MVP bonus items; not claimed as shipped |
 
 ---
 
@@ -192,14 +193,17 @@ All metrics below are taken directly from recorded artifacts in `evidence/`:
 
 | Check | Environment | Result | Source |
 |---|---|---|---|
-| **Backend Unit + Integration + P3 Suites** | Local PostgreSQL | **15/15 PASS** (`engine.test.ts`: 2, `integration.test.ts`: 7, `p3.test.ts`: 6) | `_plan/STATUS-P3.md`, `_plan/STATUS.md` |
-| **Frontend Hook Unit Suite** | Local (`jsdom`) | **5/5 PASS** (`useMatchFeed.test.ts`) | `_plan/STATUS-P4.md`, `_plan/STATUS.md` |
+| **Backend Unit + Integration + P3 Suites** | Local PostgreSQL | **17/17 PASS** (`engine.test.ts`: 2, `integration.test.ts`: 7, `p3.test.ts`: 8) | `npm test` |
+| **Frontend Hook & Voice Ask Suites** | Local (`jsdom`) | **9/9 PASS** (`useMatchFeed.test.ts`: 6, `AskMatch.test.tsx`: 3 — **26/26 total**) | `npm --workspace=web run test` |
 | **Full API Contract Suite (P1 + P3)** | **Production** (`krikbuzz-live-azje.onrender.com`) | **15/15 PASS** (REST, auth, WS replay, predictions, leaderboard, chat, ask) | `evidence/contract-p4.7-prod.txt` |
-| **50-Client WS Load Test (60 s)** | **Local** (`127.0.0.1:3001`) | **PASS**: 1200/1200 deliveries, 0 missing/duplicate/out-of-order, `p50` 5.5 ms, `max` 9.5 ms, 10/10 reconnects | `evidence/loadtest-p4.5.json` |
-| **50-Client WS Load Test (60 s)** | **Production** (P2 baseline) | **PASS** (latency `p50` 687.5 ms, `max` 863.5 ms, 0 missing/dup/out-of-order; pre-P3 measurement-window fix) | `evidence/loadtest-p2-prod.json` |
-| **Browser + `axe-core` Audit** | Local headless browser | **PASS**: 0 console errors, 0 axe violations (`/` & `/match/demo`), 0 horizontal overflow at 320/360/390/768/1440 px | `evidence/browser-verify-p4.5.json` |
+| **50-Client WS Load Test (60 s)** | **Production** (`87587d8` on Render Frankfurt) | **PASS**: `1200/1200` in-window deliveries (`seq` 1320–1344), `0` missing/duplicate/out-of-order, `10/10` reconnects (`maxReplayRecoveryMs: 790 ms`), `p50` 435.5 ms, `p95` **471.5 ms**, `max` **479.5 ms**, spread `48 ms` | `evidence/loadtest-p4.7-prod.json` |
+| **50-Client WS Load Test (60 s)** | **Local** (`127.0.0.1:3001`) | **PASS**: `1200/1200` deliveries, `0` missing/duplicate/out-of-order, `p50` 5.5 ms, `max` 9.5 ms, `10/10` reconnects | `evidence/loadtest-p4.5.json` |
+| **Browser + `axe-core` Audit** | **Production** (`krikbuzz-live-azje.onrender.com`) | **PASS**: `0` console errors, `0` failed requests, `0` axe violations (`/` & `/match/demo`), `0` horizontal overflow at 360/768/1440 px | `evidence/browser-verify-p4.7-prod.json` |
 
-*Note:* Automated P3 tests use deterministic/fake LLM stubs in CI so tests never depend on external AI quotas. A post-P4.7 production 50-client load test is pending/separate from the P2 production baseline above.
+### AI Verification Summary
+- **Live Commentary Sampling:** `182/500` sampled deliveries had AI-labelled commentary (`source: "ai"`); the remaining deliveries used deterministic templates (`source: "template"`).
+- **Production Grounded Ask:** `3/4` supported production Ask questions returned `source: "ai"`, `1` returned grounded `fallback`, and unsupported questions were refused (`source: "refusal"`).
+- **Controlled Fallbacks:** Automated P3 tests use deterministic/fake LLM stubs in CI, Groq fallback was tested under controlled conditions only, and Voice Ask (`en-IN` recognition + synthesis) passed 3 mocked `jsdom` tests with real hardware microphone verification pending manual confirmation.
 
 ---
 
