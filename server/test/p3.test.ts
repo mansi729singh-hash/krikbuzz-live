@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { AskService, validateAskTemplate, buildMatchFacts } from '../src/ai/ask.js';
+import { AskService, validateAskTemplate, buildMatchFacts, fallbackAskAnswer } from '../src/ai/ask.js';
 import type { AiTransportFn } from '../src/ai/client.js';
 import { checkLocalModeration } from '../src/ai/moderation.js';
 import { loadConfig } from '../src/config.js';
@@ -337,6 +337,34 @@ describe('P3 Predictions, Leaderboard, Chat, Moderation & AI', () => {
       .send({ question: 'Who won the 2011 World Cup?' });
     expect(httpRefusal.status).toBe(200);
     expect(httpRefusal.body.answerable).toBe(false);
+  });
+
+  it('uses current innings extras facts (not innings 1) when answering extras in 2nd innings', () => {
+    const state = createInitialMatchState('demo', 1, DEMO_TEAM_A, DEMO_TEAM_B, 10);
+    state.innings1.extras = { wide: 4, noBall: 2, bye: 1, legBye: 0, total: 7 };
+    state.innings1.completed = true;
+    state.currentInnings = 2;
+    state.innings2 = {
+      ...state.innings1,
+      inningsNumber: 2,
+      battingTeamCode: DEMO_TEAM_B.code,
+      battingTeamName: DEMO_TEAM_B.name,
+      bowlingTeamCode: DEMO_TEAM_A.code,
+      bowlingTeamName: DEMO_TEAM_A.name,
+      extras: { wide: 1, noBall: 0, bye: 0, legBye: 1, total: 2 },
+      completed: false
+    };
+
+    const { facts } = buildMatchFacts(state);
+    const res = fallbackAskAnswer('How many extras have been conceded?', facts, state);
+    expect(res.answerable).toBe(true);
+    expect(res.answer).toContain('2');
+    const keys = res.facts.map((f) => f.key);
+    expect(keys).toContain('current.extras');
+    expect(keys).toContain('inn2.extras.wide');
+    expect(keys).toContain('inn2.extras.noBall');
+    expect(keys).not.toContain('inn1.extras.wide');
+    expect(keys).not.toContain('inn1.extras.noBall');
   });
 
   it('distinguishes two accounts with identical display names on leaderboard', async () => {

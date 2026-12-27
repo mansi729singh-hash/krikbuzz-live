@@ -298,7 +298,8 @@ export function fallbackAskAnswer(
   }
 
   if (/\b(extras?|wides?|no-balls?|no balls?|byes?|leg byes?)\b/.test(q)) {
-    const used = pick(['current.extras', 'inn1.extras.wide', 'inn1.extras.noBall']);
+    const prefix = state.currentInnings === 2 && state.innings2 ? 'inn2' : 'inn1';
+    const used = pick(['current.extras', `${prefix}.extras.wide`, `${prefix}.extras.noBall`]);
     return {
       answer: `Current innings extras: ${facts.get('current.extras')?.value ?? '0'}.`,
       answerable: true,
